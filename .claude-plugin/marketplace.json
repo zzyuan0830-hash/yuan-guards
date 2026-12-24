@@ -1,0 +1,12 @@
+{
+  "name": "agent-guards",
+  "description": "Claude Code guard hooks for Git, outbound messages and GitHub connector writes",
+  "owner": { "name": "zzyuan0830-hash" },
+  "plugins": [
+    {
+      "name": "agent-guards",
+      "source": "./",
+      "description": "Block pushes to protected branches, ask before sending messages, block GitHub connector writes to protected branches and PR merges"
+    }
+  ]
+}

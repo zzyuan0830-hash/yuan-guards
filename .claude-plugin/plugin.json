@@ -1,0 +1,6 @@
+{
+  "name": "agent-guards",
+  "version": "1.0.0",
+  "description": "Guard hooks for Claude Code: block pushes to protected branches, force pushes and remote branch deletion; ask before MCP tools that send messages; block direct writes to protected branches and PR merges through the GitHub connector.",
+  "license": "MIT"
+}

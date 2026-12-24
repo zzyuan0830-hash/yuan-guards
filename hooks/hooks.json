@@ -1,0 +1,22 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/git_guard.py\"", "onFailure": "block"}]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/send_guard.py\"", "onFailure": "block"}]
+      },
+      {
+        "matcher": "mcp__.*__(push_files|create_or_update_file|delete_file)$",
+        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/github_branch_guard.py\"", "onFailure": "block"}]
+      },
+      {
+        "matcher": "mcp__.*__(merge_pull_request|enable_pr_auto_merge)$",
+        "hooks": [{"type": "command", "command": "echo '[agent-guards / AGENTS.md §7] 合并 PR 由项目负责人操作，Agent 不合并。' >&2; exit 2"}]
+      }
+    ]
+  }
+}

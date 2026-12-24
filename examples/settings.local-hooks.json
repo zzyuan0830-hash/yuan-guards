@@ -1,0 +1,19 @@
+{
+  "_comment": "Alternative to installing the plugin: copy scripts/ into your project (e.g. .claude/hooks/) and register the hooks here. Adjust the paths.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/git_guard.py\"", "onFailure": "block" }]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/send_guard.py\"", "onFailure": "block" }]
+      },
+      {
+        "matcher": "mcp__.*__(push_files|create_or_update_file|delete_file)$",
+        "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/github_branch_guard.py\"", "onFailure": "block" }]
+      }
+    ]
+  }
+}
