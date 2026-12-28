@@ -1,8 +1,8 @@
 # Agent Guards · Claude Code 守卫插件
 
-**English:** Small, dependency-free Claude Code hooks that stop an AI agent from pushing to protected branches, force-pushing, deleting remote branches, writing to protected branches through the GitHub connector, or merging pull requests, and that ask the owner before any MCP tool sends a message.
+**English:** Small, dependency-free Claude Code hooks that stop an AI agent from pushing to protected branches, force-pushing, deleting remote branches, writing to protected branches through the GitHub connector, or merging pull requests, and that ask before recognized MCP messaging tools send a message.
 
-**中文：** 一组不依赖第三方库的 Claude Code hook：阻止 AI 推送到受保护分支、强制推送、删除远端分支、通过 GitHub 连接器直接写受保护分支、合并 PR；任何会对外发送消息的 MCP 工具，执行前都先询问项目负责人。
+**中文：** 一组不依赖第三方库的 Claude Code hook：阻止 AI 推送到受保护分支、强制推送、删除远端分支、通过 GitHub 连接器直接写受保护分支、合并 PR；对清单中已识别的 MCP 发送工具，执行前会询问项目负责人。
 
 ## 守卫
 
@@ -17,19 +17,23 @@
 
 ## 安装（作为插件）
 
-把本仓库作为一个 Claude Code 插件市场添加（将 `<owner>` 换成实际仓库所有者）：
+在终端添加这个插件市场并安装。下列两种方式任选一种，避免重复注册。
 
 ```bash
-claude plugin marketplace add <owner>/<repo-name>
+claude plugin marketplace add zzyuan0830-hash/yuan-guards
 claude plugin install agent-guards@agent-guards
 claude plugin list
 ```
 
-如果仓库名与插件市场名不同，以 `.claude-plugin/marketplace.json` 中的 `name` 为准。
+仓库名是 `yuan-guards`，市场名和插件名都是 `agent-guards`。安装后在新的 Claude Code 会话中用 `/hooks` 检查 PreToolUse 列表。
 
 ## 安装（作为项目 hook）
 
-不使用插件时，把 `scripts/` 下三个脚本复制到项目的 `.claude/hooks/`，并参考 [examples/settings.local-hooks.json](examples/settings.local-hooks.json) 写入 `.claude/settings.json`。
+1. 把 `scripts/` 下的三个 Python 脚本复制到目标项目的 `.claude/hooks/`。
+2. 将 [示例配置](examples/settings.local-hooks.json) 中的四组 `hooks.PreToolUse` 规则合并到目标项目的 `.claude/settings.json`，保留已有规则。只在自己电脑上使用时可以放进 `.claude/settings.local.json`。
+3. 打开新的 Claude Code 会话，检查四组规则是否都已加载。旧版示例缺少合并与自动合并拦截，已有用户可补上最后一组规则。
+
+项目配置和插件配置都依赖 Claude Code 加载相应的钩子。在 Orca 中，Codex、Antigravity 和 Grok 不会自动继承这些 Claude Code 钩子。
 
 ## 配置
 
@@ -38,9 +42,13 @@ claude plugin list
 
 ## 测试
 
+在本仓库根目录运行以下命令。测试使用模拟工具输入和临时 Git 仓库，不需要推送代码或发送消息。
+
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+有 Claude Code CLI 时，可再用 `claude plugin validate .` 验证插件清单。清单通过后，还需在实际会话中检查钩子是否加载。
 
 ## 不覆盖的部分
 
