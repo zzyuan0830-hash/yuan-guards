@@ -1,6 +1,7 @@
 """Smoke tests for the guard hooks. Run: python3 -m unittest discover -s tests -v"""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,45 @@ def run(script, payload, cwd=None, env=None):
 
 def bash(cmd):
     return {"tool_name": "Bash", "tool_input": {"command": cmd}}
+
+
+class InstallModeTests(unittest.TestCase):
+    @staticmethod
+    def rules(path):
+        data = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        return data["hooks"]["PreToolUse"]
+
+    def test_project_example_registers_the_same_guards(self):
+        plugin = self.rules("hooks/hooks.json")
+        project = self.rules("examples/settings.local-hooks.json")
+        # The two install modes share policy but resolve the scripts from different roots.
+        expected = json.loads(json.dumps(plugin).replace(
+            "${CLAUDE_PLUGIN_ROOT}/scripts/", "$CLAUDE_PROJECT_DIR/.claude/hooks/"
+        ))
+        self.assertEqual(project, expected)
+
+    def test_only_merge_actions_are_blocked_for_pull_request_tools(self):
+        tools = {
+            "merge_pull_request": True,
+            "enable_pr_auto_merge": True,
+            "get_pull_request": False,
+        }
+        for config in ("hooks/hooks.json", "examples/settings.local-hooks.json"):
+            rules = self.rules(config)
+            for tool, should_block in tools.items():
+                with self.subTest(config=config, tool=tool):
+                    name = "mcp__github__" + tool
+                    # Exclude the general MCP send guard, which has its own tests below.
+                    commands = [
+                        hook["command"] for rule in rules
+                        if rule["matcher"] != "mcp__.*" and re.fullmatch(rule["matcher"], name)
+                        for hook in rule["hooks"] if hook["type"] == "command"
+                    ]
+                    if not should_block:
+                        self.assertEqual(commands, [])
+                        continue
+                    self.assertEqual(len(commands), 1)
+                    self.assertRegex(commands[0], r";\s*exit 2\s*$")
 
 
 class GitRepo(unittest.TestCase):
