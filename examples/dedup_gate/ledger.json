@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-01-15T12:00:00Z",
+  "coverage_complete": true,
+  "coverage_gaps": [],
+  "source_files": [
+    {
+      "path": "sources/sent_export.json",
+      "sha256": "6620cca0772e921b1f4ea44c4fd715ee1749c70f92226d6313853e16d7d687a2"
+    }
+  ],
+  "records": [
+    {
+      "record_id": "R0001",
+      "account_name": "Northwind Buyer",
+      "recipient_email": "prospect@buyer-example.com",
+      "alt_emails": [
+        "buyer@buyer-example.com"
+      ],
+      "thread_id": "thread-northwind-1",
+      "round_or_purpose": "intro",
+      "mailbox_scope": "sales@example.com",
+      "source_file": "sources/sent_export.json",
+      "recorded_time": "2026-01-10T09:00:00Z",
+      "raw_status": "voided sample card",
+      "status": "void",
+      "conflict_flag": false,
+      "notes": "Synthetic fixture: a voided prior card does not block a new send."
+    }
+  ]
+}

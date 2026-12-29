@@ -1,0 +1,16 @@
+{
+  "query_email": "new-prospect@buyer-example.com",
+  "checked_at": "2026-01-15T12:00:00Z",
+  "mailboxes": {
+    "sales@example.com": {
+      "available": true,
+      "checked": true,
+      "same_round_sent": false
+    },
+    "ops@example.com": {
+      "available": true,
+      "checked": true,
+      "same_round_sent": false
+    }
+  }
+}
