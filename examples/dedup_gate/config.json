@@ -1,0 +1,10 @@
+{
+  "ledger": "ledger.json",
+  "sent_checks": "sent_checks.json",
+  "draft_records": "drafts.json",
+  "required_mailboxes": [
+    "sales@example.com",
+    "ops@example.com"
+  ],
+  "require_draft_records": true
+}
