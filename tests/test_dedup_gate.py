@@ -514,6 +514,150 @@ class DedupGateTests(unittest.TestCase):
         self.assertEqual(payload["decision"], "ALLOW")
         self.assertFalse(payload["sends_email"])
 
+    def test_23_conflicting_sent_check_sources_block_regardless_of_order(self):
+        email = "clean-candidate@buyer-example.com"
+        sent_true = self.sent_path("sent_true.json", email=email, sent_a=True)
+        sent_false = self.sent_path("sent_false.json", email=email, sent_a=False)
+        first = check(
+            ledger_path=str(self.ledger_path),
+            sent_check_paths=[sent_true, sent_false],
+            required_mailboxes=REQUIRED,
+            email=email,
+        )
+        second = check(
+            ledger_path=str(self.ledger_path),
+            sent_check_paths=[sent_false, sent_true],
+            required_mailboxes=REQUIRED,
+            email=email,
+        )
+        self.assertEqual(first["decision"], "BLOCK")
+        self.assertEqual(second["decision"], "BLOCK")
+        self.assertIn("conflicting_status", first["reason_codes"])
+        self.assertIn("conflicting_status", second["reason_codes"])
+        self.assertTrue(any("disagree" in reason for reason in first["reasons"]))
+        self.assertTrue(any("disagree" in reason for reason in second["reasons"]))
+
+    def test_24_malformed_draft_records_block(self):
+        email = "clean-candidate@buyer-example.com"
+        sent = self.sent_path("draft_validate.json", email=email)
+        unknown = write_json(
+            self.tmp / "drafts_unknown.json",
+            {"records": [{"recipient_email": email, "status": "mystery"}]},
+        )
+        missing_status = write_json(
+            self.tmp / "drafts_missing_status.json",
+            {"records": [{"recipient_email": email}]},
+        )
+        non_object = write_json(
+            self.tmp / "drafts_non_object.json",
+            {"records": [None, {"recipient_email": email, "status": "void"}]},
+        )
+        for drafts in (unknown, missing_status, non_object):
+            result = check(
+                ledger_path=str(self.ledger_path),
+                sent_check_paths=[sent],
+                draft_record_paths=[str(drafts)],
+                required_mailboxes=REQUIRED,
+                email=email,
+                require_draft_records=True,
+            )
+            self.assertEqual(result["decision"], "BLOCK", result)
+            self.assertIn("invalid_draft_source", result["reason_codes"])
+
+    def test_25_prior_round_send_does_not_conflict_with_later_round(self):
+        write_json(
+            self.ledger_path,
+            ledger_doc(
+                records=[record(
+                    recipient_email="already-sent@buyer-example.com",
+                    status="sent",
+                    round_or_purpose="intro",
+                    thread_id=None,
+                )],
+                source_files=[{"path": str(self.source), "sha256": self.source_hash}],
+            ),
+        )
+        sent = self.sent_path("later_round.json", email="already-sent@buyer-example.com")
+        later = check(
+            ledger_path=str(self.ledger_path),
+            sent_check_paths=[sent],
+            required_mailboxes=REQUIRED,
+            email="already-sent@buyer-example.com",
+            round_or_purpose="follow-up",
+        )
+        same = check(
+            ledger_path=str(self.ledger_path),
+            sent_check_paths=[sent],
+            required_mailboxes=REQUIRED,
+            email="already-sent@buyer-example.com",
+            round_or_purpose="intro",
+        )
+        self.assertEqual(later["decision"], "ALLOW", later)
+        self.assertNotIn("conflicting_status", later["reason_codes"])
+        self.assertEqual(same["decision"], "BLOCK")
+        self.assertIn("duplicate_contact", same["reason_codes"])
+        self.assertIn("conflicting_status", same["reason_codes"])
+
+    def test_26_upsert_defaults_omitted_conflict_flag_to_false(self):
+        copy = self.tmp / "ledger_copy.json"
+        shutil.copy2(self.ledger_path, copy)
+        new = record(
+            record_id="TEST-0002",
+            account_name="TEST ONLY",
+            recipient_email="test-only@example.invalid",
+            status="void",
+        )
+        new.pop("conflict_flag")
+        appended = upsert(str(copy), dict(new))
+        stored = json.loads(copy.read_text(encoding="utf-8"))
+        got = [item for item in stored["records"] if item["record_id"] == "TEST-0002"]
+        self.assertEqual(appended["action"], "append")
+        self.assertEqual(len(got), 1)
+        self.assertIs(got[0]["conflict_flag"], False)
+        report = validate(str(copy))
+        self.assertTrue(report["ok"], report)
+
+    def test_27_non_boolean_same_round_sent_blocks(self):
+        email = "clean-candidate@buyer-example.com"
+        payload = sent_doc(email=email)
+        payload["mailboxes"][MAILBOX_A]["same_round_sent"] = 1
+        sent = str(write_json(self.tmp / "numeric_sent.json", payload))
+        result = self.run_check(email=email, sent=sent)
+        self.assertEqual(result["decision"], "BLOCK")
+        self.assertIn("unknown_sent_status", result["reason_codes"])
+        self.assertNotEqual(result["decision"], "ALLOW")
+
+    def test_28_invalid_ledger_returns_json_block_without_matching(self):
+        bad = self.tmp / "invalid_records.json"
+        write_json(
+            bad,
+            ledger_doc(
+                records=[None],
+                source_files=[{"path": str(self.source), "sha256": self.source_hash}],
+            ),
+        )
+        sent = self.sent_path("invalid_ledger_sent.json")
+        result = check(
+            ledger_path=str(bad),
+            sent_check_paths=[sent],
+            required_mailboxes=REQUIRED,
+            email="clean-candidate@buyer-example.com",
+        )
+        self.assertEqual(result["decision"], "BLOCK")
+        self.assertIn("invalid_ledger", result["reason_codes"])
+        self.assertEqual(result["exit_code"], 3)
+        code, payload = self.run_cli(
+            "check",
+            "--ledger", str(bad),
+            "--sent-checks", sent,
+            "--mailbox", MAILBOX_A,
+            "--mailbox", MAILBOX_B,
+            "--email", "clean-candidate@buyer-example.com",
+        )
+        self.assertEqual(code, 3, payload)
+        self.assertEqual(payload["decision"], "BLOCK")
+        self.assertIn("invalid_ledger", payload["reason_codes"])
+
 
 if __name__ == "__main__":
     unittest.main()

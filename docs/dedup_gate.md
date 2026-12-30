@@ -40,12 +40,13 @@ Every `check` response is JSON with `decision`, `reason_codes`, `reasons`, `matc
 Common reason codes:
 
 - `missing_ledger` / `invalid_ledger` / `source_missing` / `source_changed`
-- `missing_sent_source` / `missing_draft_source` / `stale_source`
+- `missing_sent_source` / `missing_draft_source` / `invalid_draft_source` / `stale_source`
 - `duplicate_contact`
 - `conflicting_status`
 - `pending_draft`
 - `coverage_incomplete`
 - `query_mismatch`
+- `unknown_sent_status`
 
 ## Configuration
 
@@ -128,7 +129,17 @@ Matching uses the query email, recorded alternate emails, corporate domain (publ
 }
 ```
 
-Each required mailbox must appear with `available: true`, `checked: true`, and `same_round_sent` set to `true` or `false`.
+Each required mailbox must appear with `available: true`, `checked: true`, and `same_round_sent` set to a JSON boolean `true` or `false`. Numeric values such as `1` are rejected.
+
+If two sent-check files report different results for the same required mailbox, the gate returns `BLOCK` with `conflicting_status` and keeps both results as conflicting evidence.
+
+Draft-record sources must contain object records whose `status` is one of the allowed ledger statuses. Non-object entries, missing statuses, and unknown statuses return `BLOCK` with `invalid_draft_source`.
+
+When `--round` is set, duplicate-send and sent-status conflict checks use only ledger records for that round. A prior-round send does not conflict with a later-round sent-check that reports no same-round send.
+
+`upsert` stores `conflict_flag: false` when that field is omitted, so the ledger remains valid.
+
+If the ledger fails validation, `check` returns the structured JSON `BLOCK` result and does not attempt to match malformed records.
 
 ## What this does not do
 

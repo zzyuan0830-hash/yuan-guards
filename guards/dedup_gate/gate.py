@@ -253,10 +253,13 @@ def upsert(path: str, record: dict[str, Any]) -> dict[str, Any]:
     if action == "append":
         if not record_id:
             record["record_id"] = f"R{len(records) + 1:04d}"
+        # Apply the boolean default before generic field defaults so an omitted
+        # conflict_flag is stored as False rather than None.
+        if "conflict_flag" not in record or record.get("conflict_flag") is None:
+            record["conflict_flag"] = False
         for key in REQUIRED_FIELDS:
             record.setdefault(key, [] if key == "alt_emails" else None)
         record.setdefault("alt_emails", [])
-        record.setdefault("conflict_flag", False)
         records.append(record)
     ledger.setdefault("history", []).append({
         "at": utc_now().strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -334,6 +337,13 @@ def _mailbox_map(payload: Any) -> dict[str, Any]:
     return mailboxes if isinstance(mailboxes, dict) else {}
 
 
+def _sent_result_fingerprint(info: dict[str, Any]) -> tuple[Any, ...]:
+    same_round = info.get("same_round_sent")
+    if not isinstance(same_round, bool):
+        same_round = ("invalid", same_round)
+    return (info.get("available") is True, info.get("checked") is True, same_round)
+
+
 def load_sent_sources(
     paths: list[str],
     required_mailboxes: list[str],
@@ -344,6 +354,8 @@ def load_sent_sources(
     reasons: list[str] = []
     codes: list[str] = []
     merged: dict[str, dict[str, Any]] = {}
+    fingerprints: dict[str, tuple[Any, ...]] = {}
+    conflicted: set[str] = set()
     if not paths:
         reasons.append("required sent-check source was not provided")
         codes.append("missing_sent_source")
@@ -368,17 +380,45 @@ def load_sent_sources(
             )
             codes.append("query_mismatch")
         for mailbox, info in _mailbox_map(payload).items():
-            if isinstance(info, dict):
-                merged[str(mailbox).lower()] = info
+            if not isinstance(info, dict):
+                continue
+            key = str(mailbox).lower()
+            fingerprint = _sent_result_fingerprint(info)
+            previous = fingerprints.get(key)
+            if previous is not None and previous != fingerprint:
+                conflicted.add(key)
+            fingerprints[key] = fingerprint
+            merged[key] = info
+    required_lower = {item.lower() for item in required_mailboxes}
+    for mailbox in sorted(conflicted):
+        if mailbox in required_lower:
+            reasons.append(
+                f"sent-check sources disagree for required mailbox {mailbox}"
+            )
+            codes.append("conflicting_status")
     for mailbox in required_mailboxes:
         info = merged.get(mailbox.lower())
         if not isinstance(info, dict) or info.get("available") is not True or info.get("checked") is not True:
             reasons.append(f"required mailbox {mailbox} sent-check is missing or unavailable")
             codes.append("missing_sent_source")
-        elif info.get("same_round_sent") not in (True, False):
+        elif not isinstance(info.get("same_round_sent"), bool):
             reasons.append(f"required mailbox {mailbox} sent-check result is unknown")
             codes.append("unknown_sent_status")
     return merged, reasons, codes
+
+
+def _draft_record_problem(item: Any, index: int, path: str) -> str | None:
+    if not isinstance(item, dict):
+        return f"draft-record source {path} records[{index}] is not an object"
+    status = item.get("status")
+    if status not in STATUS_ENUM:
+        return (
+            f"draft-record source {path} records[{index}] "
+            f"status is missing or not in enum: {status!r}"
+        )
+    if "conflict_flag" in item and not isinstance(item.get("conflict_flag"), bool):
+        return f"draft-record source {path} records[{index}] conflict_flag is not a boolean"
+    return None
 
 
 def load_draft_records(paths: list[str], required: bool) -> tuple[list[dict[str, Any]], list[str], list[str]]:
@@ -403,9 +443,18 @@ def load_draft_records(paths: list[str], required: bool) -> tuple[list[dict[str,
             reasons.append(f"draft-record source has no records array: {path}")
             codes.append("missing_draft_source")
             continue
-        for item in items:
-            if isinstance(item, dict):
-                records.append(item)
+        source_ok = True
+        accepted: list[dict[str, Any]] = []
+        for index, item in enumerate(items):
+            problem = _draft_record_problem(item, index, path)
+            if problem:
+                reasons.append(problem)
+                codes.append("invalid_draft_source")
+                source_ok = False
+                continue
+            accepted.append(item)
+        if source_ok:
+            records.extend(accepted)
     return records, reasons, codes
 
 
@@ -450,6 +499,7 @@ def check(
         block = True
 
     ledger, ledger_err = load_ledger(ledger_path)
+    ledger_valid = False
     if ledger_err:
         reasons.append(ledger_err)
         codes.append("missing_ledger")
@@ -471,6 +521,8 @@ def check(
                 codes.append("stale_source")
             codes.append("invalid_ledger")
             block = True
+        else:
+            ledger_valid = True
 
     sent_state, sent_reasons, sent_codes = load_sent_sources(
         sent_paths, mailboxes, email, max_age_hours, now_utc
@@ -487,7 +539,7 @@ def check(
         block = True
 
     matched: list[dict[str, Any]] = []
-    if ledger is not None and not ledger_err:
+    if ledger is not None and ledger_valid:
         combined = list(ledger.get("records", [])) + draft_records
         matched, _emails = match_records(combined, email, account, thread, free)
         pending = [item for item in matched if item.get("status") in PENDING_STATUSES]
@@ -497,6 +549,12 @@ def check(
         ]
         sent_records = [item for item in matched if item.get("status") == "sent"]
         drafts = [item for item in matched if item.get("status") == "draft_unsent"]
+        same_round = sent_records
+        if round_or_purpose:
+            same_round = [
+                item for item in sent_records
+                if round_or_purpose in str(item.get("round_or_purpose") or "")
+            ]
 
         if review_records:
             labels = ", ".join(_record_label(item) for item in review_records[:8])
@@ -512,20 +570,13 @@ def check(
             )
             codes.append("pending_draft")
             review = True
-        if sent_records:
-            same_round = sent_records
-            if round_or_purpose:
-                same_round = [
-                    item for item in sent_records
-                    if round_or_purpose in str(item.get("round_or_purpose") or "")
-                ]
-            if same_round:
-                labels = ", ".join(_record_label(item) for item in same_round[:8])
-                reasons.append(
-                    f"matched {len(same_round)} duplicate sent record(s): {labels}"
-                )
-                codes.append("duplicate_contact")
-                block = True
+        if same_round:
+            labels = ", ".join(_record_label(item) for item in same_round[:8])
+            reasons.append(
+                f"matched {len(same_round)} duplicate sent record(s): {labels}"
+            )
+            codes.append("duplicate_contact")
+            block = True
         sent_hits = [
             mailbox for mailbox, info in sent_state.items()
             if mailbox in {item.lower() for item in mailboxes} and info.get("same_round_sent") is True
@@ -545,7 +596,7 @@ def check(
             and all(info.get("same_round_sent") is False for info in present.values())
             and len(present) == len(required_lower)
         )
-        if sent_records and not_sent_all:
+        if same_round and not_sent_all:
             reasons.append(
                 "ledger records sent evidence, but every required mailbox sent-check reports no same-round send"
             )
