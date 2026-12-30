@@ -411,7 +411,7 @@ def _draft_record_problem(item: Any, index: int, path: str) -> str | None:
     if not isinstance(item, dict):
         return f"draft-record source {path} records[{index}] is not an object"
     status = item.get("status")
-    if status not in STATUS_ENUM:
+    if not isinstance(status, str) or status not in STATUS_ENUM:
         return (
             f"draft-record source {path} records[{index}] "
             f"status is missing or not in enum: {status!r}"
@@ -461,6 +461,22 @@ def load_draft_records(paths: list[str], required: bool) -> tuple[list[dict[str,
 def _record_label(record: dict[str, Any]) -> str:
     source = record.get("source_file") or ""
     return f"{record.get('record_id')}({os.path.basename(str(source))})"
+
+
+def _known_round(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    return cleaned or None
+
+
+def _sent_record_blocks_round(record: dict[str, Any], requested_round: str | None) -> bool:
+    if not requested_round:
+        return True
+    recorded = _known_round(record.get("round_or_purpose"))
+    if recorded is None:
+        return True
+    return requested_round in recorded
 
 
 def check(
@@ -549,12 +565,10 @@ def check(
         ]
         sent_records = [item for item in matched if item.get("status") == "sent"]
         drafts = [item for item in matched if item.get("status") == "draft_unsent"]
-        same_round = sent_records
-        if round_or_purpose:
-            same_round = [
-                item for item in sent_records
-                if round_or_purpose in str(item.get("round_or_purpose") or "")
-            ]
+        same_round = [
+            item for item in sent_records
+            if _sent_record_blocks_round(item, round_or_purpose)
+        ]
 
         if review_records:
             labels = ", ".join(_record_label(item) for item in review_records[:8])

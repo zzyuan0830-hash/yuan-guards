@@ -133,9 +133,9 @@ Each required mailbox must appear with `available: true`, `checked: true`, and `
 
 If two sent-check files report different results for the same required mailbox, the gate returns `BLOCK` with `conflicting_status` and keeps both results as conflicting evidence.
 
-Draft-record sources must contain object records whose `status` is one of the allowed ledger statuses. Non-object entries, missing statuses, and unknown statuses return `BLOCK` with `invalid_draft_source`.
+Draft-record sources must contain object records whose `status` is a string from the allowed ledger statuses. Non-object entries, missing statuses, unknown statuses, and non-string statuses return `BLOCK` with `invalid_draft_source`.
 
-When `--round` is set, duplicate-send and sent-status conflict checks use only ledger records for that round. A prior-round send does not conflict with a later-round sent-check that reports no same-round send.
+When `--round` is set, duplicate-send and sent-status conflict checks keep matching `sent` records whose round is unknown, empty, or the requested round. A prior-round send with a known different round does not conflict with a later-round sent-check that reports no same-round send.
 
 `upsert` stores `conflict_flag: false` when that field is omitted, so the ledger remains valid.
 

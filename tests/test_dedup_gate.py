@@ -658,6 +658,76 @@ class DedupGateTests(unittest.TestCase):
         self.assertEqual(payload["decision"], "BLOCK")
         self.assertIn("invalid_ledger", payload["reason_codes"])
 
+    def test_29_unhashable_draft_status_blocks_without_crash(self):
+        email = "clean-candidate@buyer-example.com"
+        sent = self.sent_path("unhashable_draft_sent.json", email=email)
+        for label, status in (("list", []), ("dict", {})):
+            drafts = write_json(
+                self.tmp / f"drafts_status_{label}.json",
+                {"records": [{"recipient_email": email, "status": status}]},
+            )
+            result = check(
+                ledger_path=str(self.ledger_path),
+                sent_check_paths=[sent],
+                draft_record_paths=[str(drafts)],
+                required_mailboxes=REQUIRED,
+                email=email,
+                require_draft_records=True,
+            )
+            self.assertEqual(result["decision"], "BLOCK", result)
+            self.assertIn("invalid_draft_source", result["reason_codes"])
+            self.assertEqual(result["exit_code"], 3)
+            code, payload = self.run_cli(
+                "check",
+                "--ledger", str(self.ledger_path),
+                "--sent-checks", sent,
+                "--draft-records", str(drafts),
+                "--require-draft-records",
+                "--mailbox", MAILBOX_A,
+                "--mailbox", MAILBOX_B,
+                "--email", email,
+            )
+            self.assertEqual(code, 3, payload)
+            self.assertEqual(payload["decision"], "BLOCK")
+            self.assertIn("invalid_draft_source", payload["reason_codes"])
+
+    def test_30_unknown_round_sent_record_still_blocks(self):
+        email = "already-sent@buyer-example.com"
+        sent = self.sent_path("unknown_round.json", email=email)
+        for label, recorded_round in (("null", None), ("empty", ""), ("whitespace", "   ")):
+            write_json(
+                self.ledger_path,
+                ledger_doc(
+                    records=[record(
+                        recipient_email=email,
+                        status="sent",
+                        round_or_purpose=recorded_round,
+                        thread_id=None,
+                    )],
+                    source_files=[{"path": str(self.source), "sha256": self.source_hash}],
+                ),
+            )
+            result = check(
+                ledger_path=str(self.ledger_path),
+                sent_check_paths=[sent],
+                required_mailboxes=REQUIRED,
+                email=email,
+                round_or_purpose="intro",
+            )
+            self.assertEqual(result["decision"], "BLOCK", (label, result))
+            self.assertIn("duplicate_contact", result["reason_codes"])
+            code, payload = self.run_cli(
+                "check",
+                "--ledger", str(self.ledger_path),
+                "--sent-checks", sent,
+                "--mailbox", MAILBOX_A,
+                "--mailbox", MAILBOX_B,
+                "--email", email,
+                "--round", "intro",
+            )
+            self.assertEqual(code, 3, payload)
+            self.assertEqual(payload["decision"], "BLOCK")
+
 
 if __name__ == "__main__":
     unittest.main()
