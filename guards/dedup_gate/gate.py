@@ -175,6 +175,10 @@ def load_ledger(path: str | None) -> tuple[dict[str, Any] | None, str | None]:
     return data, None
 
 
+def _valid_status(value: Any) -> bool:
+    return isinstance(value, str) and value in STATUS_ENUM
+
+
 def validate(
     path: str | None,
     check_sources: bool = True,
@@ -199,7 +203,7 @@ def validate(
         for key in REQUIRED_FIELDS:
             if key not in record:
                 problems.append(f"records[{index}] missing field {key}")
-        if record.get("status") not in STATUS_ENUM:
+        if not _valid_status(record.get("status")):
             problems.append(f"records[{index}] status not in enum: {record.get('status')!r}")
         if not isinstance(record.get("conflict_flag"), bool):
             problems.append(f"records[{index}] conflict_flag is not a boolean")
@@ -239,7 +243,7 @@ def upsert(path: str, record: dict[str, Any]) -> dict[str, Any]:
     if err:
         raise SystemExit(err)
     assert ledger is not None
-    if record.get("status") not in STATUS_ENUM:
+    if not _valid_status(record.get("status")):
         raise SystemExit("status is not in the allowed enum")
     records = ledger["records"]
     record_id = record.get("record_id")
@@ -411,7 +415,7 @@ def _draft_record_problem(item: Any, index: int, path: str) -> str | None:
     if not isinstance(item, dict):
         return f"draft-record source {path} records[{index}] is not an object"
     status = item.get("status")
-    if not isinstance(status, str) or status not in STATUS_ENUM:
+    if not _valid_status(status):
         return (
             f"draft-record source {path} records[{index}] "
             f"status is missing or not in enum: {status!r}"
@@ -471,12 +475,11 @@ def _known_round(value: Any) -> str | None:
 
 
 def _sent_record_blocks_round(record: dict[str, Any], requested_round: str | None) -> bool:
-    if not requested_round:
-        return True
+    requested = _known_round(requested_round)
     recorded = _known_round(record.get("round_or_purpose"))
-    if recorded is None:
+    if requested is None or recorded is None:
         return True
-    return requested_round in recorded
+    return requested.casefold() in recorded.casefold()
 
 
 def check(

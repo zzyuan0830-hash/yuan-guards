@@ -135,11 +135,11 @@ If two sent-check files report different results for the same required mailbox, 
 
 Draft-record sources must contain object records whose `status` is a string from the allowed ledger statuses. Non-object entries, missing statuses, unknown statuses, and non-string statuses return `BLOCK` with `invalid_draft_source`.
 
-When `--round` is set, duplicate-send and sent-status conflict checks keep matching `sent` records whose round is unknown, empty, or the requested round. A prior-round send with a known different round does not conflict with a later-round sent-check that reports no same-round send.
+For duplicate and conflict checks, the gate trims both round values and looks for the requested text anywhere in the recorded round, ignoring case. A missing or blank `--round` keeps all matching sends in scope. A blank or unknown recorded round also stays in scope. A known different round can be excluded.
 
 `upsert` stores `conflict_flag: false` when that field is omitted, so the ledger remains valid.
 
-If the ledger fails validation, `check` returns the structured JSON `BLOCK` result and does not attempt to match malformed records.
+Ledger entries and `upsert` records require a string `status` from the allowed set. If the ledger fails validation, `check` returns the structured JSON `BLOCK` result and does not attempt to match malformed records.
 
 ## What this does not do
 

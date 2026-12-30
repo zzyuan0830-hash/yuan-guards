@@ -728,6 +728,46 @@ class DedupGateTests(unittest.TestCase):
             self.assertEqual(code, 3, payload)
             self.assertEqual(payload["decision"], "BLOCK")
 
+    def test_31_non_string_ledger_status_uses_json_error_paths(self):
+        email = "clean-candidate@buyer-example.com"
+        sent = self.sent_path(email=email)
+        for status in ([], {}):
+            with self.subTest(source="ledger", status=status):
+                bad = write_json(
+                    self.tmp / "invalid_status.json",
+                    ledger_doc(records=[record(recipient_email=email, status=status)]),
+                )
+                code, result = self.run_cli(
+                    "check", "--ledger", str(bad), "--sent-checks", sent,
+                    "--mailbox", MAILBOX_A, "--mailbox", MAILBOX_B, "--email", email,
+                )
+                self.assertEqual(code, 3, result)
+                self.assertEqual(result["decision"], "BLOCK")
+                self.assertIn("invalid_ledger", result["reason_codes"])
+
+            with self.subTest(source="upsert", status=status):
+                code, result = self.run_cli(
+                    "upsert", "--ledger", str(self.ledger_path),
+                    "--record", json.dumps(record(status=status)),
+                )
+                self.assertEqual(code, 1, result)
+                self.assertFalse(result["ok"])
+                self.assertEqual(sha256_file(str(self.ledger_path)), self.ledger_hash)
+
+    def test_32_round_filter_cannot_hide_sends_with_spaces_or_case(self):
+        email = "clean-candidate@buyer-example.com"
+        write_json(self.ledger_path, ledger_doc(records=[record(
+            recipient_email=email, status="sent", round_or_purpose="Intro",
+        )]))
+        for requested in (" intro ", "Intro ", "intro", "   "):
+            with self.subTest(requested=requested):
+                result = self.run_check(email=email, round_or_purpose=requested)
+                self.assertEqual(result["decision"], "BLOCK", result)
+                self.assertIn("duplicate_contact", result["reason_codes"])
+                self.assertIn("conflicting_status", result["reason_codes"])
+        later = self.run_check(email=email, round_or_purpose="follow-up")
+        self.assertEqual(later["decision"], "ALLOW", later)
+
 
 if __name__ == "__main__":
     unittest.main()
