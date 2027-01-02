@@ -4,7 +4,7 @@
 Reads the hook JSON from stdin. For Bash calls it inspects every git command
 in the command line and:
 
-- DENY (exit 2): push to a protected default branch, force push, push --all /
+- DENY (exit 2): unreadable Bash input, push to a protected default branch, force push, push --all /
   --mirror, deleting a remote branch. AGENTS.md §7 forbids these outright.
 - ASK (JSON permissionDecision): local destructive operations that §7 allows
   only with explicit authorization — branch deletion, reset --hard, clean -f,
@@ -521,15 +521,29 @@ def evaluate(command: str, cwd: str | None = None, depth: int = 0) -> tuple[str,
     return verdict
 
 
+def invalid_input() -> int:
+    print("[git_guard] Cannot read Bash hook input. 无法核对命令，已拦截。", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    except ValueError:
+        return invalid_input()
+    name = payload.get("tool_name") if isinstance(payload, dict) else None
+    if not isinstance(name, str) or not name or name != name.strip() or "\0" in name:
+        return invalid_input()
+    if name != "Bash":
         return 0
-    if payload.get("tool_name") != "Bash":
-        return 0
-    command = (payload.get("tool_input") or {}).get("command") or ""
-    result = evaluate(command, payload.get("cwd"))
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str) or not command.strip() or "\0" in command:
+        return invalid_input()
+    cwd = payload.get("cwd")
+    if cwd is not None and (not isinstance(cwd, str) or not cwd.strip() or "\0" in cwd):
+        return invalid_input()
+    result = evaluate(command, cwd)
     if result is None:
         return 0
     decision, reason = result
