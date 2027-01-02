@@ -65,14 +65,35 @@ class InstallModeTests(unittest.TestCase):
                     self.assertRegex(commands[0], r";\s*exit 2\s*$")
 
 
+class GitHookInputTests(unittest.TestCase):
+    def test_unreadable_bash_input_is_blocked(self):
+        for payload in (
+            "not json", [], {}, {"tool_name": []}, {"tool_name": " "},
+            {"tool_name": " Bash "}, {"tool_name": "Bash\0"},
+            {"tool_name": "Bash"}, {"tool_name": "Bash", "tool_input": [1]},
+            bash(None), bash(7), bash("  "), bash("git status\0"),
+            dict(bash("git status"), cwd=[]), dict(bash("git status"), cwd="\0"),
+            dict(bash("git status"), cwd=" "),
+        ):
+            with self.subTest(payload=payload):
+                result = run("git_guard.py", payload)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("git_guard", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_other_tool_does_not_need_a_bash_command(self):
+        result = run("git_guard.py", {"tool_name": "Read", "tool_input": {}})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+
+
 class GitRepo(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "repo"
         self.repo.mkdir()
-        g = lambda *a: subprocess.run(["git", "-C", str(self.repo), *a], check=True, capture_output=True)
-        g("init", "-q", "-b", "main")
-        g("-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-q", "--allow-empty", "-m", "init")
+        subprocess.run(["git", "-C", str(self.repo), "init", "-q", "-b", "main"], check=True)
 
     def tearDown(self):
         self.tmp.cleanup()
